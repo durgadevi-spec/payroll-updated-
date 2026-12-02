@@ -3330,6 +3330,7 @@ const payrollAnalysisHandler = async (req: any, res: any) => {
               const monStr = `${payroll.year}-${String(payroll.month).padStart(2, '0')}-${String(d + 1).padStart(2, '0')}`;
 
               if (leaveDateSet.has(satStr) || leaveDateSet.has(monStr)) continue; // Sat or Mon covered by approved leave/OD — not an unpaid absence, skip
+              if (holidaySet.has(satStr) || holidaySet.has(monStr)) continue; // Sat or Mon is a government/company holiday (paid for everyone) — cannot form a sandwich
 
               const satNoPunch = !fullyPunchedDatesSet.has(satStr) && !incompletePunchedDatesSet.has(satStr);
               const monNoPunch = !fullyPunchedDatesSet.has(monStr) && !incompletePunchedDatesSet.has(monStr);
