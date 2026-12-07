@@ -552,6 +552,7 @@ export function Payroll() {
         }
       });
 
+      let failedUpdates = 0;
       // 2. Loop through all items and update them with the recalculated attendance/leave data
       await Promise.all(latestData.map(async (item) => {
         // Calculate leave deduction locally for patch since item.leave_deduction in analysis is the old stored one
@@ -577,16 +578,24 @@ export function Payroll() {
           hourly_deduction: item.hourly_deduction || 0,
         };
 
-        await fetch(`/api/payroll-items/${item.id}`, {
+        const patchRes = await fetch(`/api/payroll-items/${item.id}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(patchPayload)
         });
+        if (!patchRes.ok) failedUpdates += 1;
       }));
 
-      showToast('success', 'Payroll external data refreshed successfully');
+      if (failedUpdates > 0) {
+        showToast('error', `${failedUpdates} employee(s) could not be refreshed. Please try again.`);
+      } else {
+        showToast('success', 'Payroll external data refreshed successfully');
+      }
       await loadPayrolls();
       await loadPayrollAnalysis(analysisPayroll);
+      // Payslips read the same payroll items, so also reload the open item list / salary
+      // slip view - otherwise it keeps showing the pre-refresh numbers.
+      if (selectedPayroll?.id === analysisPayroll.id) await loadPayrollItems(analysisPayroll.id);
     } catch (error) {
       console.error(error);
       showToast('error', 'Failed to refresh payroll data');

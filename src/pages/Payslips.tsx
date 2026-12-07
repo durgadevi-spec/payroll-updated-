@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { FileText, Eye, Download, Send, X, Trash2, Plus, Layout, Pencil, Save, Maximize2, Minimize2, ImagePlus } from 'lucide-react';
 import html2pdf from 'html2pdf.js';
 import { supabase } from '../lib/supabase';
@@ -13,6 +13,7 @@ import { PayslipTemplateEditor } from '../components/payslips/PayslipTemplateEdi
 import { PayslipDocument } from '../components/payslips/PayslipDocument';
 import { PayslipTemplate, PayslipTemplateContent } from '../types/payslip';
 import { PayslipFull } from '../types';
+import { applyLiveFigures } from '../lib/payslipLiveFigures';
 
 export function Payslips() {
   const { showToast } = useToast();
@@ -83,6 +84,26 @@ export function Payslips() {
     setDraftContent(sendTemplate?.content ? JSON.parse(JSON.stringify(sendTemplate.content)) : null);
   }
 
+  // The Payroll screen shows live figures; show the same on the payslip (display only,
+  // nothing is saved). Falls back to the stored values if the live ones can't be loaded.
+  const liveRowsCache = useRef<Map<string, Map<string, any>>>(new Map());
+  async function withLiveFigures(item: any, payrollId: string) {
+    if (!item) return item;
+    try {
+      let rows = liveRowsCache.current.get(payrollId);
+      if (!rows) {
+        const res = await fetch(`/api/payslip-live/${payrollId}`);
+        if (!res.ok) return item;
+        const data: any[] = await res.json();
+        rows = new Map(data.map(r => [String(r.id), r]));
+        liveRowsCache.current.set(payrollId, rows);
+      }
+      return applyLiveFigures(item, rows.get(String(item.id)));
+    } catch {
+      return item;
+    }
+  }
+
   async function loadSendPreview(payslipId: string) {
     const ps = payslips.find(p => p.id === payslipId);
     setPreviewPayslip(null);
@@ -95,7 +116,7 @@ export function Payslips() {
       .eq('payroll_id', ps.payroll_id)
       .eq('employee_id', ps.employee_id)
       .maybeSingle();
-    if (data) setPreviewPayslip({ ...ps, payroll_item: data });
+    if (data) setPreviewPayslip({ ...ps, payroll_item: await withLiveFigures(data, ps.payroll_id) });
   }
 
   async function prepareSendPreview(type: 'selected' | 'all', ids?: Set<string>) {
@@ -275,6 +296,7 @@ export function Payslips() {
   }
 
   async function loadPayslips() {
+    liveRowsCache.current = new Map();
     setLoading(true);
     const { data, error } = await supabase
       .from('payslips')
@@ -287,6 +309,10 @@ export function Payslips() {
       setPayslips([]);
     } else {
       setPayslips((data as PayslipFull[]) || []);
+      // Warm up in the background so preview/send are instant: calculate the live figures
+      // for the 2 most recent payrolls now, while the page is idle.
+      const recentIds = Array.from(new Set(((data as PayslipFull[]) || []).map(p => p.payroll_id))).slice(0, 2);
+      recentIds.forEach(id => { void withLiveFigures({ id: '' }, id); });
     }
 
     setLoading(false);
@@ -299,7 +325,7 @@ export function Payslips() {
       .eq('payroll_id', payslip.payroll_id)
       .eq('employee_id', payslip.employee_id)
       .maybeSingle();
-    setViewPayslip({ ...payslip, payroll_item: data });
+    setViewPayslip({ ...payslip, payroll_item: await withLiveFigures(data, payslip.payroll_id) });
   }
 
   async function sendEmails(idsParam?: Set<string>) {
@@ -573,6 +599,11 @@ export function Payslips() {
                       <Badge variant={ps.email_sent ? 'success' : 'neutral'} dot>
                         {ps.email_sent ? 'Sent' : 'Pending'}
                       </Badge>
+                      {ps.email_sent && (ps as any).changed_after_send && (
+                        <div className="mt-1">
+                          <Badge variant="warning" dot>Updated after sending - resend</Badge>
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4">
                       <Badge variant="info" dot>{ps.status}</Badge>

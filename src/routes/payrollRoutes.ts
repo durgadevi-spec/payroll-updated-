@@ -295,6 +295,19 @@ const payrollLockSetupPromise: Promise<void> = (async () => {
   }
 })();
 
+// Additive, idempotent: lets the app remember that a payslip was already emailed and the
+// payroll figures were changed afterwards (e.g. late timesheet + "Refresh External Data").
+// Nothing existing is altered - it only adds one boolean column.
+const payslipChangedAfterSendSetupPromise: Promise<void> = (async () => {
+  try {
+    await payrollPool.query(
+      `ALTER TABLE payslips ADD COLUMN IF NOT EXISTS changed_after_send boolean DEFAULT false`
+    );
+  } catch (err) {
+    console.error('[PAYSLIP] Could not add changed_after_send column:', err);
+  }
+})();
+
 // Returns true when the payroll that owns this payroll item is locked.
 async function isPayrollItemLocked(client: any, payrollItemId: string): Promise<boolean> {
   await payrollLockSetupPromise;
@@ -3519,6 +3532,45 @@ const payrollAnalysisHandler = async (req: any, res: any) => {
 
 router.get('/payroll-items/analysis/:payrollId', payrollAnalysisHandler);
 
+// Read-only: the same rows the Payroll screen shows (frozen snapshot if locked, live otherwise).
+// Used so payslips can display exactly what the payroll shows, without writing anything.
+// Short-lived cache (2 min) so previewing and then sending payslips does the heavy
+// calculation only once. Cleared whenever a payroll item is saved. In-flight calls are shared.
+const PAYSLIP_LIVE_TTL_MS = 2 * 60 * 1000;
+const payslipLiveCache = new Map<string, { at: number; promise: Promise<any[] | null> }>();
+
+async function computePayrollScreenRows(payrollId: string): Promise<any[] | null> {
+  const captured: { status: number; body: any } = { status: 200, body: null };
+  const fakeRes: any = {
+    status(code: number) { captured.status = code; return this; },
+    json(body: any) { captured.body = body; return this; },
+  };
+  try {
+    await payrollAnalysisHandler({ params: { payrollId }, query: {} }, fakeRes);
+  } catch (err) {
+    console.error('[PAYSLIP] Could not read payroll figures:', err);
+    return null;
+  }
+  return captured.status === 200 && Array.isArray(captured.body) ? captured.body : null;
+}
+
+export async function getPayrollScreenRows(payrollId: string): Promise<any[] | null> {
+  const hit = payslipLiveCache.get(payrollId);
+  if (hit && Date.now() - hit.at < PAYSLIP_LIVE_TTL_MS) return hit.promise;
+  const promise = computePayrollScreenRows(payrollId);
+  payslipLiveCache.set(payrollId, { at: Date.now(), promise });
+  const rows = await promise;
+  if (!rows) payslipLiveCache.delete(payrollId); // never keep a failed result
+  return rows;
+}
+
+router.get('/payslip-live/:payrollId', async (req, res) => {
+  const rows = await getPayrollScreenRows(req.params.payrollId);
+  if (!rows) return res.status(503).json({ error: 'Live payroll figures unavailable' });
+  res.json(rows);
+});
+
+
 // ─── Lock / Unlock a generated payroll ────────────────────────────────────────
 router.post('/payroll/:id/lock', async (req, res) => {
   const { id } = req.params;
@@ -3696,6 +3748,7 @@ router.patch('/payroll-items/:id', async (req, res) => {
     const netSalary = Math.max(0, Math.round((baseSalaryForPay - totalDeductions + newBonus + newPreviousMonthBalance + sundayEarnings) * 100) / 100);
     const payableNetSalary = await applyPaidBalanceAdjustment(client, id, netSalary);
 
+    const previousNetSalary = parseFloat(item.net_salary || '0');
     const updateRes = await client.query(
       `UPDATE payroll_items SET 
         sunday_work_days = $1, 
@@ -3744,6 +3797,24 @@ router.patch('/payroll-items/:id', async (req, res) => {
        WHERE id = $1`,
       [item.payroll_id]
     );
+
+    payslipLiveCache.delete(String(item.payroll_id));
+
+    // If this employee's payslip was already emailed and the figures just changed, flag it
+    // so the admin knows the sent copy is outdated. Best-effort: never fails the update.
+    try {
+      await payslipChangedAfterSendSetupPromise;
+      const newNet = parseFloat(updateRes.rows[0]?.net_salary || '0');
+      if (Math.abs(newNet - previousNetSalary) >= 0.01) {
+        await client.query(
+          `UPDATE payslips SET changed_after_send = true
+            WHERE payroll_item_id = $1 AND email_sent = true`,
+          [id]
+        );
+      }
+    } catch (flagErr) {
+      console.error('Could not flag payslip as changed after send:', flagErr);
+    }
 
     res.json(updateRes.rows[0]);
   } catch (err) {

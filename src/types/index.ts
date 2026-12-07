@@ -111,6 +111,7 @@ export interface Payslip {
   status: string;
   email_sent: boolean;
   email_sent_at: string | null;
+  changed_after_send?: boolean;
   created_at: string;
   employee?: Employee;
   payroll?: Payroll;
@@ -124,6 +125,7 @@ export interface PayslipFull {
   status: string;
   email_sent: boolean;
   email_sent_at: string | null;
+  changed_after_send?: boolean;
   created_at: string;
   employee: Pick<Employee, 'id' | 'employee_code' | 'name' | 'email' | 'designation' | 'department' | 'site_location' | 'bank_name' | 'bank_account' | 'pan_number' | 'pf_number' | 'uan_number'>;
   payroll: {

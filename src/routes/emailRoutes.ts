@@ -8,6 +8,7 @@ import { PAGE_WIDTH_PX, visualItemText, type VisualPayslipData } from '../lib/vi
 import { DEFAULT_PAYSLIP_TEMPLATE } from '../lib/defaultTemplate';
 import { numberToWords } from '../lib/numberToWords';
 import { getSalaryBreakdown } from '../lib/salaryBreakdown';
+import { applyLiveFigures } from '../lib/payslipLiveFigures';
 
 dotenv.config({ path: './.env' });
 
@@ -490,6 +491,25 @@ function generatePayslipPdf(row: any, templateContent?: any) {
   return Buffer.from(doc.output('arraybuffer'));
 }
 
+// Payslip emails/PDFs must show the same figures as the Payroll screen. Overlays the live
+// payroll figures onto the rows (in memory only - nothing is written). If the live figures
+// cannot be read, the stored values are used unchanged.
+async function withLivePayrollFigures<T extends Record<string, any>>(rows: T[]): Promise<T[]> {
+  try {
+    const { getPayrollScreenRows } = await import('./payrollRoutes');
+    const byPayroll = new Map<string, Map<string, any>>();
+    const payrollIds: string[] = Array.from(new Set<string>(rows.map(r => String(r.payroll_id))));
+    for (const pid of payrollIds) {
+      const live = await getPayrollScreenRows(pid);
+      if (live) byPayroll.set(pid, new Map<string, any>(live.map((l: any) => [String(l.id), l] as [string, any])));
+    }
+    return rows.map(r => applyLiveFigures(r, byPayroll.get(String(r.payroll_id))?.get(String(r.id))));
+  } catch (err) {
+    console.error('[PAYSLIP] Using stored figures (live figures unavailable):', err);
+    return rows;
+  }
+}
+
 export async function sendEmail({ to, subject, html, text, attachments }: { to: string; subject: string; html: string; text: string, attachments?: any[] }) {
   const settings = await getEmailSettings();
 
@@ -635,7 +655,8 @@ router.post('/email/send', async (req, res) => {
     let failedCount = 0;
     const now = new Date();
 
-    for (const row of result.rows) {
+    const liveRows = await withLivePayrollFigures(result.rows);
+    for (const row of liveRows) {
       const subject = `Payslip for ${monthNames[row.month - 1]} ${row.year}`;
       const text = `Hello ${row.employee_name}, your payslip for ${monthNames[row.month - 1]} ${row.year} is ready. Net Salary: ${formatCurrency(row.net_salary)}`;
       const html = buildPayslipHtml(row);
@@ -654,6 +675,7 @@ router.post('/email/send', async (req, res) => {
           [row.employee_id, row.payroll_id, row.email, subject, 'sent', now]
         );
         await client.query(`UPDATE payslips SET email_sent = true, email_sent_at = $1 WHERE id = $2`, [now, row.payslip_id]);
+        await client.query(`UPDATE payslips SET changed_after_send = false WHERE id = $1`, [row.payslip_id]).catch(() => {});
         sentCount += 1;
       } catch (error) {
         const message = String((error as any).message || 'Unknown error');
@@ -712,7 +734,7 @@ router.post('/email/resend/:logId', async (req, res) => {
       return res.status(404).json({ error: 'Email log entry not found.' });
     }
 
-    const row = result.rows[0];
+    const row = (await withLivePayrollFigures([result.rows[0]]))[0];
     const html = buildPayslipHtml(row);
     const pdfBuffer = generatePayslipPdf(row);
     const subject = `Payslip for ${monthNames[row.month - 1]} ${row.year}`;
@@ -729,6 +751,7 @@ router.post('/email/resend/:logId', async (req, res) => {
       });
       await client.query(`UPDATE email_logs SET status=$1, error_message=$2, sent_at=$3 WHERE id=$4`, ['sent', null, now, logId]);
       await client.query(`UPDATE payslips SET email_sent = true, email_sent_at = $1 WHERE id = $2`, [now, row.payslip_id]);
+        await client.query(`UPDATE payslips SET changed_after_send = false WHERE id = $1`, [row.payslip_id]).catch(() => {});
       res.json({ success: true });
     } catch (error) {
       const message = String((error as any).message || 'Unknown error');
@@ -793,7 +816,7 @@ router.post('/email/send-manual', async (req, res) => {
         `;
         const result = await client.query(query, [payslipId]);
         if (result.rows.length > 0) {
-          const row = result.rows[0];
+          const row = (await withLivePayrollFigures([result.rows[0]]))[0];
           const payslipHtml = `
             <div style="font-family: sans-serif; background-color: #f1f5f9; padding: 20px; border-radius: 10px;">
               <h2 style="color: #1e40af;">Payslip Included</h2>

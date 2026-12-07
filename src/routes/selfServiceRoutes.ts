@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { createClient } from '@supabase/supabase-js';
-import { payrollPool } from './payrollRoutes.ts';
+import { payrollPool, getPayrollScreenRows } from './payrollRoutes.ts';
+import { applyLiveFigures } from '../lib/payslipLiveFigures.ts';
 import { notifyAdvanceRaised } from '../lib/advanceEmails.ts';
 import * as dotenv from 'dotenv';
 dotenv.config({ path: './.env' });
@@ -155,7 +156,7 @@ selfServiceRouter.get('/me/payslips', async (req: AuthenticatedRequest, res: Res
   try {
     client = await payrollPool.connect();
     const result = await client.query(`
-      SELECT ps.*, 
+      SELECT ps.*, pi.id AS item_id,
              e.id as emp_id, e.employee_code, e.joining_date, e.name as emp_name, e.email as emp_email, e.designation, e.department, e.bank_account, e.pf_number, e.uan_number,
              p.id as pr_id, p.month, p.year, p.status as pr_status,
              pi.monthly_salary, pi.leave_deduction, pi.timesheet_deduction, pi.missing_punch_deduction, pi.pf_deduction, pi.esi_deduction, pi.tax_deduction, pi.loan_deduction, pi.advance_deduction, pi.sunday_work_days, pi.bonus, pi.previous_month_balance, pi.hra, pi.conveyance, pi.medical, pi.ot_allowance, pi.leave_balances, pi.net_salary, pi.working_days, pi.unpaid_leaves, pi.missing_punches, pi.missing_punch_exception_dates, pi.hourly_short_hours, pi.hourly_deduction, pi.hourly_deduction_breakdown
@@ -167,7 +168,18 @@ selfServiceRouter.get('/me/payslips', async (req: AuthenticatedRequest, res: Res
       ORDER BY ps.created_at DESC
     `, [employeeId]);
 
-    const mapped = result.rows.map((r: Record<string, any>) => ({
+    // Show the same figures as the Payroll screen (read-only overlay, nothing is saved).
+    const liveByPayroll = new Map<string, Map<string, any>>();
+    const payrollIds: string[] = Array.from(new Set<string>(result.rows.map((r: Record<string, any>) => String(r.payroll_id))));
+    for (const pid of payrollIds) {
+      try {
+        const live = await getPayrollScreenRows(pid);
+        if (live) liveByPayroll.set(pid, new Map<string, any>(live.map((l: any) => [String(l.id), l] as [string, any])));
+      } catch { /* fall back to stored figures */ }
+    }
+    const mapped = result.rows.map((r0: Record<string, any>) => {
+      const r = applyLiveFigures(r0, liveByPayroll.get(String(r0.payroll_id))?.get(String(r0.item_id)));
+      return {
       id: r.id,
       payroll_id: r.payroll_id,
       employee_id: r.employee_id,
@@ -185,7 +197,7 @@ selfServiceRouter.get('/me/payslips', async (req: AuthenticatedRequest, res: Res
         missing_punches: r.missing_punches, missing_punch_exception_dates: r.missing_punch_exception_dates,
         hourly_short_hours: r.hourly_short_hours, hourly_deduction: r.hourly_deduction, hourly_deduction_breakdown: r.hourly_deduction_breakdown
       }
-    }));
+    };});
 
     res.json(mapped);
   } catch (err) {
