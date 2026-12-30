@@ -53,7 +53,7 @@ export function Employees() {
       await loadEmployees();
     } catch (error) {
       console.error(error);
-      showToast('error', String(error.message || 'Failed to sync employees from biometric'));
+      showToast('error', String((error as Error).message || 'Failed to sync employees from biometric'));
     }
     setLoading(false);
   }
@@ -76,10 +76,22 @@ export function Employees() {
       }
 
       const savedEmployee = await response.json();
+
+      // Per-employee shift times are saved through their own endpoint so the existing
+      // employee save is unaffected. Only called when a shift is set (or was set before).
+      const hadShift = !!(editing?.shift_start_time || editing?.shift_end_time);
+      if (savedEmployee?.id && (formData.shift_start_time || formData.shift_end_time || hadShift)) {
+        const shiftRes = await fetch(`/api/employees/${savedEmployee.id}/shift`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ shift_start_time: formData.shift_start_time || '', shift_end_time: formData.shift_end_time || '' }),
+        });
+        if (!shiftRes.ok) showToast('error', 'Employee saved, but shift times could not be saved');
+      }
       showToast('success', `${savedEmployee.name} ${editing ? 'updated' : 'added'} successfully`);
     } catch (error) {
       console.error(error);
-      showToast('error', String(error.message || 'Failed to save employee'));
+      showToast('error', String((error as Error).message || 'Failed to save employee'));
     }
     setSaving(false);
     setShowForm(false);
@@ -340,6 +352,7 @@ export function Employees() {
                 { label: 'Annual CTC', value: formatCurrency(viewEmployee.ctc) },
                 { label: 'Monthly Salary', value: formatCurrency(viewEmployee.ctc / 12) },
                 { label: 'Reporting Manager', value: viewEmployee.reporting_manager || '—' },
+                { label: 'Shift', value: viewEmployee.shift_start_time || viewEmployee.shift_end_time ? `${viewEmployee.shift_start_time || 'default'} – ${viewEmployee.shift_end_time || '—'}` : 'Default (Settings)' },
                 { label: 'Designation', value: viewEmployee.designation || '—' },
                 { label: 'Site / Location', value: viewEmployee.site_location || '—' },
                 { label: 'PF Number', value: viewEmployee.pf_number || '—' },

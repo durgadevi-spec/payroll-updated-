@@ -2602,6 +2602,7 @@ function PayrollBreakdown({ items, loading, onEdit, onDownloadEmployee, month, y
           missing_timesheets: missingDays,
           missing_dates: exceptionModalItem.missing_dates || [],
           missing_punch_dates: exceptionModalItem.missing_punch_dates || [],
+          sandwich_deduction_amount: safeNumber((exceptionModalItem as any).sandwich_deduction_amount, 0),
         }),
       });
       if (!response.ok) {
@@ -2630,6 +2631,7 @@ function PayrollBreakdown({ items, loading, onEdit, onDownloadEmployee, month, y
           missing_timesheets: safeNumber(item.missing_timesheets, 0),
           missing_dates: item.missing_dates || [],
           missing_punch_dates: item.missing_punch_dates || [],
+          sandwich_deduction_amount: safeNumber((item as any).sandwich_deduction_amount, 0),
         }),
       });
       if (!response.ok) throw new Error('Failed to remove exception');
@@ -2685,6 +2687,7 @@ function PayrollBreakdown({ items, loading, onEdit, onDownloadEmployee, month, y
           missing_punch_dates: allDates,
           missing_dates: missingPunchExceptionModalItem.missing_dates || [],
           missing_timesheets: safeNumber(missingPunchExceptionModalItem.missing_timesheets, 0),
+          sandwich_deduction_amount: safeNumber((missingPunchExceptionModalItem as any).sandwich_deduction_amount, 0),
         }),
       });
       if (!response.ok) {
@@ -2712,6 +2715,7 @@ function PayrollBreakdown({ items, loading, onEdit, onDownloadEmployee, month, y
           missing_punch_dates: item.missing_punch_dates || [],
           missing_dates: item.missing_dates || [],
           missing_timesheets: safeNumber(item.missing_timesheets, 0),
+          sandwich_deduction_amount: safeNumber((item as any).sandwich_deduction_amount, 0),
         }),
       });
       if (!response.ok) throw new Error('Failed to remove exception');

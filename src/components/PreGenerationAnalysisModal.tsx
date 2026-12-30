@@ -389,12 +389,25 @@ export function PreGenerationAnalysisModal({ isOpen, onClose, onConfirm, employe
                         {emp.summary.punchMissing > 0 && <Stat label="Punch missing" value={emp.summary.punchMissing} tone="warn" />}
                         {emp.summary.sundayDeductions > 0 && <Stat label="Sandwich ded." value={emp.summary.sundayDeductions} tone="bad" />}
                         {emp.summary.halfDayLeaves > 0 && <Stat label="Half-day leaves" value={emp.summary.halfDayLeaves} />}
+                        {emp.summary.lateArrivalCount > 0 && <Stat label="Late arrivals" value={`${emp.summary.lateArrivalCount} (${emp.summary.lateTotalMinutes} min)`} tone={emp.summary.lateHalfDayApplied ? 'bad' : 'warn'} />}
+                        {emp.summary.lateHalfDayApplied && <Stat label="Late half-days" value={`${emp.summary.lateHalfDayCount} × 0.5 = ${(emp.summary.lateHalfDayCount * 0.5).toFixed(1)} day`} tone="bad" />}
                         <Stat label="Permission used" value={parseFloat(emp.summary.monthlyAllowanceUsed).toFixed(1) + 'h'} />
                         {emp.summary.permissionLimitExceededDays > 0 && <Stat label="Perm. exceeded" value={emp.summary.permissionLimitExceededDays} tone="bad" />}
                         {emp.summary.deductibleShortfallHours > 0 && <Stat label="Hourly ded." value={'₹' + Math.round(calculateHourlyExcessDeduction(
                           emp.summary.deductibleShortfallHours || 0,
                           (emp.ctc || 0) / 12 / (emp.days?.length || 30)
                         ).totalDeduction).toLocaleString('en-IN')} tone="bad" />}
+                      </div>
+                    )}
+                    {emp.summary.lateArrivalCount > 0 && (
+                      <div className={`mx-6 mb-3.5 px-3 py-2 rounded-lg text-xs border ${emp.summary.lateHalfDayApplied
+                        ? 'bg-red-50 border-red-200 text-red-700 dark:bg-red-500/10 dark:border-red-500/30 dark:text-red-300'
+                        : 'bg-amber-50 border-amber-200 text-amber-700 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-300'}`}>
+                        {emp.summary.lateHalfDayApplied
+                          ? `Late arrivals: ${emp.summary.lateArrivalCount} this month (shift ${emp.summary.lateShiftStart} + ${emp.summary.lateBufferMinutes} min buffer). 11th late arrival reached — all ${emp.summary.lateHalfDayCount} late day(s), including the first 10, are charged as half-day each: ${emp.summary.lateHalfDayDates.join(', ')}.`
+                          : emp.summary.lateHalfDayRuleEnabled
+                            ? `Late arrivals: ${emp.summary.lateArrivalCount} this month (shift ${emp.summary.lateShiftStart} + ${emp.summary.lateBufferMinutes} min buffer). Existing deduction rules apply; ${Math.max(0, 11 - emp.summary.lateArrivalCount)} more late arrival(s) to reach 11, which converts all late days to half-day deductions.`
+                            : `Late arrivals: ${emp.summary.lateArrivalCount} this month (shift ${emp.summary.lateShiftStart} + ${emp.summary.lateBufferMinutes} min buffer). Half-day rule is OFF — existing deduction rules apply.`}
                       </div>
                     )}
                   </div>
@@ -466,6 +479,11 @@ export function PreGenerationAnalysisModal({ isOpen, onClose, onConfirm, employe
                                 <span className={`text-xs tabular-nums ${day.punch_in === '-' ? 'text-slate-300 dark:text-slate-600' : 'text-slate-700 dark:text-slate-200'}`}>
                                   {day.punch_in}
                                 </span>
+                                {day.is_late_arrival && (
+                                  <span className="block text-[10px] font-semibold text-red-500 dark:text-red-400 whitespace-nowrap">
+                                    {day.late_by_minutes} min late{day.late_half_day_applied ? ' · ½ day' : ''}
+                                  </span>
+                                )}
                               </td>
 
                               {/* Punch Out */}
@@ -601,6 +619,9 @@ export function PreGenerationAnalysisModal({ isOpen, onClose, onConfirm, employe
                       const hourlyDeductionAmount = hourlyDeductionBreakdown.totalDeduction;
                       const totalDeductions = leaveDeduction + punchDeduction + permDeduction + hourlyDeductionAmount;
                       const netSalary = Math.max(0, baseSalary - totalDeductions);
+                      // Late-arrival half-days are already inside the leave deduction above; this is shown only as a breakdown.
+                      const lateHalfDayCount = emp.summary.lateHalfDayApplied ? (emp.summary.lateHalfDayCount || 0) : 0;
+                      const lateHalfDayAmount = Math.round(perDay * 0.5 * lateHalfDayCount);
                       const fmt = (n: number) => '₹' + n.toLocaleString('en-IN');
                       return (
                         <div className="mx-4 mt-5 mb-4 rounded-lg border border-slate-200 dark:border-slate-700">
@@ -620,6 +641,11 @@ export function PreGenerationAnalysisModal({ isOpen, onClose, onConfirm, employe
                               <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">Leave deduction</p>
                               <p className={`text-sm font-semibold tabular-nums ${unpaidLeaveDays > 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-400'}`}>{unpaidLeaveDays > 0 ? `−${fmt(leaveDeduction)}` : '—'}</p>
                               <p className="text-[11px] text-slate-400 mt-0.5">{unpaidLeaveDays} unpaid day{unpaidLeaveDays !== 1 ? 's' : ''}</p>
+                              {lateHalfDayCount > 0 && (
+                                <p className="text-[11px] font-semibold text-red-600 dark:text-red-400 mt-0.5">
+                                  incl. late: −{fmt(lateHalfDayAmount)} ({lateHalfDayCount} × ½ day)
+                                </p>
+                              )}
                             </div>
                             <div className="px-4 py-3 border-r border-slate-100 dark:border-slate-800">
                               <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-0.5">Punch ded.</p>

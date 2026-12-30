@@ -42,6 +42,8 @@ export function EmployeeForm({ initial, onSubmit, onCancel, loading }: EmployeeF
     status: initial?.status || 'active',
     use_pa_sla: initial?.use_pa_sla || false,
     pa_sla_balance: initial?.pa_sla_balance || 0,
+    shift_start_time: initial?.shift_start_time || '',
+    shift_end_time: initial?.shift_end_time || '',
   });
 
   // Load departments from API
@@ -114,6 +116,20 @@ export function EmployeeForm({ initial, onSubmit, onCancel, loading }: EmployeeF
             value={form.reporting_manager}
             onChange={set('reporting_manager')}
             placeholder="Auto-filled from department"
+          />
+          <Input
+            label="Shift Start Time"
+            type="time"
+            value={form.shift_start_time || ''}
+            onChange={set('shift_start_time')}
+            hint="Used for late-arrival tracking. Leave blank to use the default from Settings."
+          />
+          <Input
+            label="Shift End Time"
+            type="time"
+            value={form.shift_end_time || ''}
+            onChange={set('shift_end_time')}
+            hint="Optional. Recorded for reference only."
           />
           <Input
             label="Employee Code (Biometric)"

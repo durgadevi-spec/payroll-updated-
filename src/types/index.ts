@@ -20,6 +20,8 @@ export interface Employee {
   status: 'active' | 'inactive';
   use_pa_sla?: boolean;
   pa_sla_balance?: number;
+  shift_start_time?: string | null;
+  shift_end_time?: string | null;
   created_at: string;
   updated_at: string;
 }

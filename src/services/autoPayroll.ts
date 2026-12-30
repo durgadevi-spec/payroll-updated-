@@ -21,7 +21,7 @@
  */
 import cron from 'node-cron';
 import { payrollPool, computePayrollPreviewData, getEligibleDaysForMonthServer } from '../routes/payrollRoutes';
-import { calculateHourlyExcessDeduction, calculatePayroll } from '../lib/payrollCalculator';
+import { buildLateHalfDayInfo, calculateHourlyExcessDeduction, calculatePayroll } from '../lib/payrollCalculator';
 import { getSalaryBreakdown } from '../lib/salaryBreakdown';
 
 const KEY_ENABLED = 'auto_payroll_enabled';
@@ -228,6 +228,8 @@ async function generatePayrollForMonth(month: number, year: number): Promise<{ p
       emp.summary.deductibleShortfallHours || 0,
       monthlySalary / calendarDays
     );
+    const lateHalfDayInfo = buildLateHalfDayInfo(emp.summary, monthlySalary / calendarDays);
+    if (lateHalfDayInfo) hourlyDeductionBreakdown.lateHalfDay = lateHalfDayInfo;
     const hourlyDeductionAmount = hourlyDeductionBreakdown.totalDeduction;
 
     const calc = calculatePayroll({

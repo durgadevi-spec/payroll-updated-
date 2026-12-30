@@ -40,10 +40,14 @@ function getMonthName(month: number) {
 function getTimesheetPunchOverlapDates(
   missingDates: string[],
   missingPunchDates: string[],
-  exceptedPunchDates: string[]
+  _exceptedPunchDates: string[]
 ) {
-  const payablePunchDates = new Set(missingPunchDates.filter((date) => !exceptedPunchDates.includes(date)));
-  return [...new Set(missingDates.filter((date) => payablePunchDates.has(date)))];
+  // A day that is missing BOTH a punch and a timesheet is charged only once (under missing punch).
+  // Excepted punch days must stay in this overlap set: the exception waives the whole day. If they
+  // were removed here, the waived day would fall back onto the timesheet deduction and the net
+  // salary would not change at all when the exception is ticked.
+  const punchDates = new Set(missingPunchDates);
+  return [...new Set(missingDates.filter((date) => punchDates.has(date)))];
 }
 
 function getDeductibleTimesheetDays(
@@ -3831,7 +3835,7 @@ router.patch('/payroll-items/:id', async (req, res) => {
 // capped at the employee's current missing day count).
 router.patch('/payroll-items/:id/timesheet-exception', async (req, res) => {
   const { id } = req.params;
-  const { exception_type, exception_days, note, missing_timesheets, missing_dates, missing_punch_dates } = req.body;
+  const { exception_type, exception_days, note, missing_timesheets, missing_dates, missing_punch_dates, sandwich_deduction_amount } = req.body;
 
   const validTypes = ['none', 'full', 'partial'];
   const type = validTypes.includes(exception_type) ? exception_type : 'none';
@@ -3913,8 +3917,10 @@ router.patch('/payroll-items/:id/timesheet-exception', async (req, res) => {
     const previousMonthBalance = parseFloat(item.previous_month_balance || '0');
     const sundayWorkDays = parseFloat(item.sunday_work_days || '0');
     const sundayEarnings = Math.round(dayRate * sundayWorkDays * 100) / 100;
+    // Sandwich deduction is computed live (not stored on payroll_items); the page sends the value it shows.
+    const sandwichDeduction = Math.max(0, parseFloat(sandwich_deduction_amount) || 0);
 
-    const totalDeductions = leaveDeduction + newTsDeduction + missingPunchDeduction + pfDeduction + esiDeduction + taxDeduction + loanDeduction + advanceDeduction + permissionDeduction + hourlyDeduction;
+    const totalDeductions = leaveDeduction + newTsDeduction + missingPunchDeduction + sandwichDeduction + pfDeduction + esiDeduction + taxDeduction + loanDeduction + advanceDeduction + permissionDeduction + hourlyDeduction;
     const netSalary = Math.max(0, Math.round((baseSalaryForPay - totalDeductions + bonus + previousMonthBalance + sundayEarnings) * 100) / 100);
     const payableNetSalary = await applyPaidBalanceAdjustment(client, id, netSalary);
 
@@ -3962,7 +3968,7 @@ router.patch('/payroll-items/:id/timesheet-exception', async (req, res) => {
 // entirely, or the full missing-dates list to except all of them).
 router.patch('/payroll-items/:id/missing-punch-exception', async (req, res) => {
   const { id } = req.params;
-  const { excepted_dates, note, missing_punch_dates, missing_dates, missing_timesheets } = req.body;
+  const { excepted_dates, note, missing_punch_dates, missing_dates, missing_timesheets, sandwich_deduction_amount } = req.body;
 
   if (excepted_dates !== undefined && !Array.isArray(excepted_dates)) {
     return res.status(400).json({ error: 'excepted_dates must be an array of date strings' });
@@ -4047,8 +4053,10 @@ router.patch('/payroll-items/:id/missing-punch-exception', async (req, res) => {
     const previousMonthBalance = parseFloat(item.previous_month_balance || '0');
     const sundayWorkDays = parseFloat(item.sunday_work_days || '0');
     const sundayEarnings = Math.round(dayRate * sundayWorkDays * 100) / 100;
+    // Sandwich deduction is computed live (not stored on payroll_items); the page sends the value it shows.
+    const sandwichDeduction = Math.max(0, parseFloat(sandwich_deduction_amount) || 0);
 
-    const totalDeductions = leaveDeduction + tsDeduction + newMpDeduction + pfDeduction + esiDeduction + taxDeduction + loanDeduction + advanceDeduction + permissionDeduction + hourlyDeduction;
+    const totalDeductions = leaveDeduction + tsDeduction + newMpDeduction + sandwichDeduction + pfDeduction + esiDeduction + taxDeduction + loanDeduction + advanceDeduction + permissionDeduction + hourlyDeduction;
     const netSalary = Math.max(0, Math.round((baseSalaryForPay - totalDeductions + bonus + previousMonthBalance + sundayEarnings) * 100) / 100);
     const payableNetSalary = await applyPaidBalanceAdjustment(client, id, netSalary);
 

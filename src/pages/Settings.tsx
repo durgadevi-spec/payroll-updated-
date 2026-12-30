@@ -28,6 +28,9 @@ interface SettingsMap {
   alert_hr_emails: string;
   advance_admin_emails: string;
   timesheet_approval_required: string; // 'true' | 'false'
+  late_arrival_buffer_minutes: string; // grace minutes after shift start before a punch-in counts as late
+  late_shift_start_time: string;       // HH:MM (24h, IST) official shift start used for late-arrival detection
+  late_half_day_rule_enabled: string;  // 'true' | 'false' — 11th-late-arrival half-day rule
 }
 
 interface Department {
@@ -50,6 +53,9 @@ const defaultSettings: SettingsMap = {
   alert_hr_emails: 'pushpa.p@ctint.in',
   advance_admin_emails: '',
   timesheet_approval_required: 'false',
+  late_arrival_buffer_minutes: '15',
+  late_shift_start_time: '09:00',
+  late_half_day_rule_enabled: 'false',
 };
 
 export function Settings() {
@@ -344,6 +350,37 @@ export function Settings() {
                 >
                   <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
                     settings.timesheet_approval_required === 'true' ? 'translate-x-5' : 'translate-x-0.5'
+                  }`} />
+                </button>
+              </div>
+
+              <SectionHeader icon={<Shield size={16} />} title="Late Arrival Tracking" desc="Monthly late-arrival count per employee (resets every calendar month)" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input label="Default Shift Start Time" type="time" value={settings.late_shift_start_time} onChange={set('late_shift_start_time')} hint="Used for employees with no shift time of their own (set per employee in Employees)" />
+                <Input label="Late-Arrival Buffer (minutes)" type="number" min="0" value={settings.late_arrival_buffer_minutes} onChange={set('late_arrival_buffer_minutes')} hint="Grace period after shift start. Default 15 minutes" />
+              </div>
+
+              <div className="flex items-start justify-between gap-4 p-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50">
+                <div>
+                  <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Half-day deduction after 10 late arrivals</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    <span className="font-medium">ON</span> — when an employee reaches the 11th late arrival in a month, all late arrivals of that month (including the first 10) and every later one are charged as a half-day salary deduction each.
+                    <br />
+                    <span className="font-medium">OFF</span> — existing late/short-hours deduction rules apply unchanged.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={settings.late_half_day_rule_enabled === 'true'}
+                  onClick={() => setSettings(prev => ({ ...prev, late_half_day_rule_enabled: prev.late_half_day_rule_enabled === 'true' ? 'false' : 'true' }))}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
+                    settings.late_half_day_rule_enabled === 'true' ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-600'
+                  }`}
+                  title={settings.late_half_day_rule_enabled === 'true' ? 'Late-arrival half-day rule (ON)' : 'Late-arrival half-day rule (OFF)'}
+                >
+                  <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                    settings.late_half_day_rule_enabled === 'true' ? 'translate-x-5' : 'translate-x-0.5'
                   }`} />
                 </button>
               </div>

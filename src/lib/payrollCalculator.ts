@@ -52,6 +52,30 @@ export interface HourlyExcessDeductionBreakdown {
   halfDayDeduction: number;
   remainingHoursDeduction: number;
   totalDeduction: number;
+  // Optional: set only when the late-arrival half-day rule (11th late arrival) applied.
+  // Those half-days are already inside the leave deduction (unpaid half days), never in totalDeduction.
+  lateHalfDay?: LateHalfDayInfo;
+}
+
+export interface LateHalfDayInfo {
+  lateArrivalCount: number;
+  halfDayCount: number;
+  halfDayDeduction: number;
+  dates: string[];
+}
+
+export function buildLateHalfDayInfo(
+  summary: { lateArrivalCount?: number; lateHalfDayApplied?: boolean; lateHalfDayCount?: number; lateHalfDayDates?: string[] } | undefined,
+  perDaySalary: number
+): LateHalfDayInfo | undefined {
+  if (!summary?.lateHalfDayApplied || !(summary.lateHalfDayCount || 0)) return undefined;
+  const count = summary.lateHalfDayCount || 0;
+  return {
+    lateArrivalCount: summary.lateArrivalCount || 0,
+    halfDayCount: count,
+    halfDayDeduction: Math.round((count * perDaySalary / 2 + Number.EPSILON) * 100) / 100,
+    dates: summary.lateHalfDayDates || [],
+  };
 }
 
 export function calculateHourlyExcessDeduction(
